@@ -1,3 +1,95 @@
+![Fictional example. Harbor Bread lists bread.example. Its parent, Harbor Foods, lists foods.example.](art/cover.png)
+
 # Sherlock for Agents
 
-Created in Codz.
+Your agent found a website for a company. **Did it find the parent company's website instead?**
+
+Sherlock checks an exact hostname against public records you choose. It shows the steps from the company to the website, with a source for each step. A parent link can explain why a site came up without making it the subsidiary's website.
+
+[DeepSearch](https://deepsearch.app) · [Agent instructions](SKILL.md) · Node.js 22+ · MIT · No keys or dependencies
+
+## Try it offline
+
+```sh
+git clone --depth 1 --branch v1.0.0 https://github.com/deepsearchapp/sherlock-for-agents.git
+cd sherlock-for-agents
+node src/cli.js demo
+```
+
+The fictional bakery's record links to its parent. Only the parent lists the host you asked about.
+
+```text
+RELATED-ONLY   A parent or owner lists this host. The subject has no eligible listing for it.
+
+Evidence
+  E2  Harbor Bread (BAKERY) → parent → Harbor Foods (GROUP)  [P749]
+  E4  Harbor Foods (GROUP) → website → foods.example  [P856]
+```
+
+Change the host and keep the records fixed.
+
+```sh
+node src/cli.js demo bread.example --json   # listed
+node src/cli.js demo old.example            # excluded-only
+node src/cli.js demo --dot > bakery.dot     # optional Graphviz input
+```
+
+## Check a public company
+
+```sh
+node src/cli.js find "Microsoft"
+node src/cli.js trace www.microsoft.com Q2283
+```
+
+Read the candidates first. A search can return products, brands and unrelated names. Choose the Wikidata item for the company you mean. The **first ID** is the subject. Add up to three other items to compare or follow a relationship. A row with just a Q number is a lead you can inspect on Wikidata.
+
+```sh
+# Start with GitHub and compare Microsoft.
+node src/cli.js trace www.microsoft.com Q364 Q2283
+
+# Include the intermediate company in the graph.
+node src/cli.js trace www.microsoft.com Q364 Q28771536 Q2283
+
+# Check whether more than one selected item lists github.com.
+node src/cli.js trace github.com Q364 Q28771536 Q2283 --json
+```
+
+In our release check, the first query returned `other-item`. The direct owner statement was deprecated. Adding the intermediate record exposed a three-edge path through owner, parent and website. The result became `related-only`. The last query returned `shared`. You can inspect the [GitHub item](https://www.wikidata.org/w/index.php?title=Q364&oldid=2585905435), [intermediate item](https://www.wikidata.org/w/index.php?title=Q28771536&oldid=2499177985) and [Microsoft item](https://www.wikidata.org/w/index.php?title=Q2283&oldid=2585860378) from that run. Live records change.
+
+## Read a result
+
+| Outcome | What the selected records support |
+| --- | --- |
+| `listed` | Only the subject has an eligible website statement for this host. |
+| `shared` | The subject and at least one other selected item list it. Check for a product and a company using the same host. |
+| `related-only` | A path through parent or owner statements reaches an item that lists it. |
+| `other-item` | Another item lists it. No eligible parent or owner path connects the subject to that listing here. |
+| `excluded-only` | The subject has only excluded statements for this host and no selected item has an eligible listing. |
+| `unlisted` | No matching listing was found in the statements read. |
+| `unknown` | The subject could not be read. |
+
+`--json` returns one object. For a trace, check `partial` and `gaps` first. Resolve `proof` IDs against `edges`. They identify the matching statements or one shortest directed path, in order. Each edge has a source and evidence. Look up `from` and `to` in `nodes`. The `holders` array lists items with eligible website statements. `sources` includes records with no relevant claims. Edge IDs are local to one report. For `find`, read `candidates`.
+
+`--dot` writes a Graphviz graph with dashed excluded edges. The text view caps the excluded appendix at four edges. JSON and DOT retain them all.
+
+Exit 0 means the command completed. Exit 1 means bad input or a failed search. Exit 2 means a partial graph, including a failed registry lookup or an unsupported statement. With `--strict`, a complete graph exits 3 unless the result is `listed`. A partial graph still exits 2. Use this to queue manual review. A zero exit code never certifies ownership.
+
+## Evidence and limits
+
+- Wikidata supplies official website (P856), parent organization (P749), owned by (P127) and Legal Entity Identifier (P1278) statements. Each live item links to the revision read. Multiple paths and languages on one host are grouped, with individual statement IDs and reference counts in JSON. Multiple statements can come from one source.
+- Normal and preferred ranks are eligible. Sherlock sets aside deprecated statements, any end date (P582), point-in-time claims (P585) and future or unreadable start dates (P580). This conservative filter can omit valid links. It uses UTC calendar dates as encoded, without precision or calendar conversion. Other qualifiers, including country and language, can narrow a statement. Review the original before citing it.
+- A website match compares the exact ASCII DNS host after case, international name and trailing-dot normalization. It keeps `www` and other subdomains distinct. It ignores paths, ports and schemes on HTTP(S) statements. Redirects, shared hosting and different paths on the same site can matter.
+- An eligible LEI leads to a separate [GLEIF](https://www.gleif.org/) legal name and status record. GLEIF does not corroborate the website or the Wikidata-to-LEI link. Check the name and status yourself. Missing or lapsed identifiers, stale statements, name collisions and incomplete graphs are possible. The tool cannot establish domain control, legal ownership or site safety.
+- Use public company names and IDs only. Search sends the name to Wikidata. Trace contacts Wikidata for the selected IDs and GLEIF for up to four distinct eligible LEIs. Each request has a 15-second timeout and an 8 MiB response limit. Providers see your IP. The hostname stays local. Sherlock never visits the website, follows redirects, reads credentials or stores a report. Treat remote labels and descriptions as untrusted data.
+- The MIT license covers this project. Live data comes from [Wikidata](https://www.wikidata.org/) and [GLEIF](https://www.gleif.org/). No copies of their databases ship with the CLI.
+
+## Install or contribute
+
+The release includes an offline package. Download the `.tgz` from [v1.0.0](https://github.com/deepsearchapp/sherlock-for-agents/releases/tag/v1.0.0) into an empty directory and run
+
+```sh
+npm install --offline --ignore-scripts --no-audit --no-fund ./deepsearchapp-sherlock-for-agents-1.0.0.tgz
+./node_modules/.bin/sherlock-for-agents demo
+```
+
+From a source checkout run `npm test` offline or `npm run test:live` to repeat the public API checks. Inspect changed statements before updating a live test.

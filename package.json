@@ -1,0 +1,17 @@
+{
+  "name": "@deepsearchapp/sherlock-for-agents",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Trace a website claim through company records, one cited edge at a time.",
+  "type": "module",
+  "license": "MIT",
+  "repository": "github:deepsearchapp/sherlock-for-agents",
+  "engines": {"node": ">=22"},
+  "bin": {"sherlock-for-agents": "src/cli.js"},
+  "files": ["src", "SKILL.md", "art/cover.png"],
+  "scripts": {
+    "demo": "node src/cli.js demo",
+    "test": "node --test test/*.test.js",
+    "test:live": "node test/live.js"
+  }
+}
