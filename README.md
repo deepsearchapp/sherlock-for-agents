@@ -1,4 +1,4 @@
-![Fictional example. Harbor Bread lists bread.example. Its parent, Harbor Foods, lists foods.example.](art/cover.png)
+![Sherlock for Agents: a small shop hanging from puppet strings](art/cover.jpg)
 
 # Sherlock for Agents
 
