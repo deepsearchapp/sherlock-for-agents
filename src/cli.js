@@ -38,11 +38,16 @@ try {
     const candidates = await find(params[0]).catch(() => {
       throw Error('Search failed. Check the public name and Wikidata availability.')
     })
+    const lines = (match) =>
+      candidates
+        .filter((c) => c.match === match)
+        .map((c) => [c.id, c.label, c.description, c.source].join('  '))
+    const wider = lines('words')
+    if (wider.length) wider.unshift('Found by a wider text search')
     console.log(
       json
         ? JSON.stringify({ schema: 1, candidates }, null, 2)
-        : candidates.map((c) => [c.id, c.label, c.description, c.source].join('  ')).join('\n') ||
-            'No candidates',
+        : [...lines('name'), ...wider].join('\n') || 'No candidates',
     )
   } else {
     if (!['trace', 'demo'].includes(command) || (command === 'demo' && params.length > 1))

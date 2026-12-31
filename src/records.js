@@ -152,6 +152,44 @@ async function read(url) {
   return JSON.parse(Buffer.concat(parts).toString())
 }
 
+// Registers and contracts add a legal form that Wikidata's names mostly leave out.
+const legalForms = new Set(
+  (
+    'inc incorporated corp corporation co company public private pvt ltd limited proprietary pty pte llc llp ' +
+    'lp plc pbc sdn bhd berhad ag aktiengesellschaft se kg kgaa ohg gbr gmbh ggmbh mbh ug haftungsbeschränkt ev ' +
+    'eg sa sas sarl sàrl sca scsp snc spa srl societa società per azioni sl slu sab sac sapi sderl de cv lda ' +
+    'ltda limitada nv bv ab publ aktiebolag as asa aps oy oyj abp oü uab sia spzoo spółka akcyjna ' +
+    'zograniczoną odpowiedzialnością sro spolsro kft zrt nyrt korlátolt felelősségű társaság doo dd ad ead ' +
+    'eood hf ehf aş şti anonim şirketi tbk jsc pjsc and &'
+  ).split(' '),
+)
+function coreName(name) {
+  // In some countries the form comes first and the name follows in quotation marks.
+  const quoted = name.match(/["«„“]([^"«»„“”]{3,})["»“”]/u)?.[1]
+  const words = (quoted ?? name)
+    .normalize('NFKC')
+    .replace(/\s*\/\s*[A-Z]{2,3}\s*\/?$/i, '')
+    .replace(/株式会社|有限会社|合同会社|股份有限公司|有限责任公司|有限公司|주식회사|유한회사|\(주\)|בע"?מ/g, ' ')
+    .split(/[^\p{L}\p{M}\p{N}&'’./-]+/u)
+    .filter((word) => /[\p{L}\p{N}&]/u.test(word))
+    .map((word) => word.replace(/^-+/, ''))
+  // Letters of a form can stand apart, as in "S. A." or "s. r. o."
+  const ending = (n) => words.slice(-n).join('').toLowerCase().replace(/i̇/g, 'i').replace(/[./'’]/g, '')
+  for (let n = 1; n < 5; n++)
+    if (words.length > n && legalForms.has(ending(n))) {
+      words.length -= n
+      n = 0
+    }
+  return words.join(' ')
+}
+
+// The text search marks the words it found and escapes its text as HTML.
+const signs = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#039;': "'" }
+const unmark = (html) =>
+  typeof html === 'string'
+    ? html.replace(/<[^<>]*>/g, '').replace(/&(?:amp|lt|gt|quot|#039);/g, (sign) => signs[sign])
+    : ''
+
 export async function find(
   query,
   get = read,
@@ -159,33 +197,58 @@ export async function find(
 ) {
   if (query !== clean(query) || !query.trim() || query.length > 120)
     throw Error('Use a public company name up to 120 characters')
-  const params = new URLSearchParams({
-    action: 'wbsearchentities',
-    search: query,
-    language: 'en',
-    format: 'json',
-    limit: 6,
-  })
-  const url = 'https://www.wikidata.org/w/api.php?' + params
-  let data = await get(url)
-  // MediaWiki can send a transient application error inside HTTP 200.
-  // Retry once for missing results or server lag. Never retry a refusal.
-  if (
-    !Array.isArray(data?.search) &&
-    ((!data?.error && !data?.errors) || data?.error?.code === 'maxlag')
-  ) {
-    await pause(5000)
-    data = await get(url)
+  async function search(params) {
+    const url = 'https://www.wikidata.org/w/api.php?' + new URLSearchParams({ format: 'json', ...params })
+    const results = (data) => data?.search ?? data?.query?.search
+    let data = await get(url)
+    // MediaWiki can send a transient application error inside HTTP 200.
+    // Retry once for missing results or server lag. Never retry a refusal.
+    if (
+      !Array.isArray(results(data)) &&
+      ((!data?.error && !data?.errors) || data?.error?.code === 'maxlag')
+    ) {
+      await pause(5000)
+      data = await get(url)
+    }
+    if (!Array.isArray(results(data))) throw Error('Search unavailable')
+    return results(data)
   }
-  if (!Array.isArray(data?.search)) throw Error('Search unavailable')
-  return data.search
-    .filter((x) => itemId(x.id))
-    .map((x) => ({
-      id: x.id,
-      label: clean(x.label),
-      description: clean(x.description),
-      source: 'https://www.wikidata.org/wiki/' + x.id,
-    }))
+  const candidates = (rows, match) =>
+    rows
+      .filter((x) => itemId(x.id))
+      .map((x) => ({
+        id: x.id,
+        label: clean(x.label),
+        description: clean(x.description),
+        match,
+        source: 'https://www.wikidata.org/wiki/' + x.id,
+      }))
+  const named = candidates(
+    await search({ action: 'wbsearchentities', search: query, language: 'en', limit: 6 }),
+    'name',
+  )
+  // An official name often finds nothing, or only a court case or a duplicate that spells it out.
+  // Look for its words in items that trace can use and that look like a company. They have a
+  // headquarters, a legal form or a stock listing, or are classed as a business or company.
+  const words = coreName(query)
+  if (!words || named.length > 1 || (named.length && words === query)) return named
+  const rows = await search({
+    action: 'query',
+    list: 'search',
+    // In capitals these three words would be search operators.
+    srsearch:
+      words.replace(/\b(?:AND|OR|NOT)\b/g, (word) => word.toLowerCase()) +
+      ' haswbstatement:' +
+      Object.keys(properties).join('|') +
+      ' haswbstatement:P159|P1454|P414|P31=Q4830453|P31=Q783794',
+    srprop: 'titlesnippet|snippet',
+    srlimit: 6,
+  })
+  const others = candidates(
+    rows.map((x) => ({ id: x.title, label: unmark(x.titlesnippet), description: unmark(x.snippet) })),
+    'words',
+  )
+  return [...named, ...others.filter((x) => !named.some((y) => y.id === x.id))].slice(0, 6)
 }
 
 export async function collect(ids, get = read) {

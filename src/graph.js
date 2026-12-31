@@ -16,6 +16,12 @@ function relatedPath(subject, holders, edges) {
   return []
 }
 
+// Two hosts that differ only by "www.", or where one lies under the other.
+function similar(a, b) {
+  const [x, y] = [a, b].map((host) => '.' + host.replace(/^www\./, ''))
+  return x.endsWith(y) || y.endsWith(x)
+}
+
 export function build(host, records) {
   const { ids, items, registry, gaps, checkedAt, fictional = false } = records
   const subject = ids[0]
@@ -76,6 +82,9 @@ export function build(host, records) {
   else if (matches.length) outcome = 'other-item'
   else if (historical.length) outcome = 'excluded-only'
   else outcome = 'unlisted'
+  const near = direct
+    ? []
+    : usable.filter((e) => e.kind === 'website' && e.to !== host && similar(e.to, host))
   const proof = direct
     ? matches.map((e) => e.id)
     : last
@@ -91,6 +100,7 @@ export function build(host, records) {
     outcome,
     holders,
     proof,
+    near: near.map((e) => e.id),
     partial: gaps.length > 0,
     gaps,
     nodes: [...nodes.values()],
@@ -145,10 +155,12 @@ export function render(g) {
       (e.excluded ? '  excluded (' + e.excluded + ')' : '')
     )
   }
-  if (g.proof.length)
-    lines.push('', 'Evidence', ...g.proof.map((id) => line(g.edges.find((e) => e.id === id))))
-  const rest = g.edges.filter((e) => !g.proof.includes(e.id) && !e.excluded)
-  const ignored = g.edges.filter((e) => e.excluded && !g.proof.includes(e.id))
+  const listed = (ids) => ids.map((id) => line(g.edges.find((e) => e.id === id)))
+  if (g.proof.length) lines.push('', 'Evidence', ...listed(g.proof))
+  if (g.near.length) lines.push('', 'Similar host, not the one you asked for', ...listed(g.near))
+  const others = g.edges.filter((e) => !g.proof.includes(e.id) && !g.near.includes(e.id))
+  const rest = others.filter((e) => !e.excluded)
+  const ignored = others.filter((e) => e.excluded)
   if (rest.length) lines.push('', 'Other statements', ...rest.map(line))
   if (ignored.length) {
     lines.push('', 'Excluded statements', ...ignored.slice(0, 4).map(line))

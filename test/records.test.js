@@ -136,6 +136,84 @@ test('find encodes the query, strips controls and returns candidates without sel
   )
   assert.equal(r[0].label, 'Bread Co')
 })
+// Answers both Wikidata searches and keeps the texts sent to them.
+function wikidata(named, wider = []) {
+  const sent = []
+  const get = async (url) => {
+    const params = new URL(url).searchParams
+    const text = params.get('search')
+    sent.push(text ?? params.get('srsearch').split(' haswbstatement:')[0])
+    return text ? { search: named } : { query: { search: wider } }
+  }
+  return { get, sent }
+}
+test('an official name is also searched as text, without its legal form', async () => {
+  const { get, sent } = wikidata(
+    [{ id: 'Q1', label: 'Bread v. Baker' }],
+    [
+      {
+        title: 'Q2',
+        titlesnippet: '<span class="searchmatch">Bread</span> &amp; Butter',
+        snippet: 'a &lt;small&gt; bakery\u001b',
+      },
+      { title: 'Q1', titlesnippet: 'Bread v. Baker' },
+      { title: 'Property:P1' },
+      { title: 'Q3' },
+    ],
+  )
+  const r = await find('Bread & Butter Co., Inc.', get)
+  assert.deepEqual(sent, ['Bread & Butter Co., Inc.', 'Bread & Butter'])
+  assert.deepEqual(
+    r.map((c) => [c.id, c.label, c.description, c.match]),
+    [
+      ['Q1', 'Bread v. Baker', '', 'name'],
+      ['Q2', 'Bread & Butter', 'a <small> bakery', 'words'],
+      ['Q3', '', '', 'words'],
+    ],
+  )
+})
+test('legal forms are removed only from the end of a name', async () => {
+  for (const [name, words] of [
+    ['SKYWORKS SOLUTIONS, INC.', 'SKYWORKS SOLUTIONS'],
+    ['DEERE & CO', 'DEERE'],
+    ['WELLS FARGO & COMPANY/MN', 'WELLS FARGO'],
+    ['Cemex, S.A.B. de C.V.', 'Cemex'],
+    ['Getinge AB (publ)', 'Getinge'],
+    ["ENEL - SOCIETA' PER AZIONI", 'ENEL'],
+    ['Bread S. de R.L. de C.V.', 'Bread'],
+    ['Bread S.à r.l.', 'Bread'],
+    ['Bread, s. r. o.', 'Bread'],
+    ['Bread Sp. z o.o.', 'Bread'],
+    ['Bread spółka z ograniczoną odpowiedzialnością', 'Bread'],
+    ['Bread d.o.o.', 'Bread'],
+    ['Bread (Pty) Ltd', 'Bread'],
+    ['Bread Sdn. Bhd.', 'Bread'],
+    ['Türkiye Petrol Rafinerileri Anonim Şirketi', 'Türkiye Petrol Rafinerileri'],
+    ['AS "Latvijas balzams"', 'Latvijas balzams'],
+    ['Публичное акционерное общество «Мечел»', 'Мечел'],
+    ['トヨタ自動車株式会社', 'トヨタ自動車'],
+    ['Company of Heroes', 'Company of Heroes'],
+    ['Generation Z Inc.', 'Generation Z'],
+    ['Inc.', 'Inc.'],
+    // In capitals these words would be search operators.
+    ['BARNES AND NOBLE INC', 'BARNES and NOBLE'],
+    ['Bread "or: -Butter* Ltd', 'Bread or Butter'],
+  ]) {
+    const { get, sent } = wikidata([])
+    assert.deepEqual(await find(name, get), [])
+    assert.deepEqual(sent, [name, words])
+  }
+})
+test('one search is enough for a name that finds several items or needs no change', async () => {
+  for (const [name, named] of [
+    ['Bread Inc.', [{ id: 'Q1' }, { id: 'Q2' }]],
+    ['Bread', [{ id: 'Q1' }]],
+  ]) {
+    const { get, sent } = wikidata(named, [{ title: 'Q3' }])
+    assert.equal((await find(name, get)).length, named.length)
+    assert.deepEqual(sent, [name])
+  }
+})
 test('validates the whole selection before sending any traffic', async () => {
   let calls = 0
   for (const ids of [[], ['Q1', 'Q1'], ['Q1', 'Q2', 'Q3', 'Q4', 'Q5'], ['Q1', 'x']])

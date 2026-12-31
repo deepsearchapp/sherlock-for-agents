@@ -34,6 +34,18 @@ for (const [domain, status] of [
 ]) {
   test(domain + ' is ' + status, () => assert.equal(build(domain, demo()).outcome, status))
 }
+test('names a similar host without accepting it', () => {
+  const near = (domain) => {
+    const g = build(domain, demo())
+    return g.near.map((id) => g.edges.find((e) => e.id === id).to)
+  }
+  assert.deepEqual(near('www.bread.example'), ['bread.example'])
+  assert.deepEqual(near('shop.foods.example'), ['foods.example'])
+  // An exact listing, an ended one and another name with the same ending need no hint.
+  for (const domain of ['bread.example', 'www.old.example', 'mybread.example'])
+    assert.deepEqual(near(domain), [])
+  assert.match(render(build('www.bread.example', demo())), /UNLISTED[^]*Similar host[^]*→ bread\.example/)
+})
 test('no transitive inference through a deprecated parent', () => {
   const d = demo()
   subject(d).facts[1].excluded = 'deprecated'
