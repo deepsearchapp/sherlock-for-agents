@@ -62,6 +62,9 @@ export function parseItem(id, data, today = new Date().toISOString().slice(0, 10
   let skipped = 0
   for (const [property, kind] of Object.entries(properties)) {
     for (const stmt of item.claims[property] ?? []) {
+      // Wikidata can state that an item has no parent, owner or website.
+      // That is an answer, not a gap.
+      if (stmt.mainsnak?.snaktype === 'novalue') continue
       const value = target(property, stmt.mainsnak?.datavalue?.value)
       if (
         !value ||
@@ -97,7 +100,8 @@ export function parseItem(id, data, today = new Date().toISOString().slice(0, 10
   }
   return {
     id,
-    name: clean(item.labels?.en?.value) || id,
+    // A name shared by all languages can be stored only under "mul".
+    name: clean(item.labels?.en?.value) || clean(item.labels?.mul?.value) || id,
     facts,
     skipped,
     source: 'https://www.wikidata.org/w/index.php?title=' + id + '&oldid=' + item.lastrevid,

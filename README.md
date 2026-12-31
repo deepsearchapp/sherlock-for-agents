@@ -72,7 +72,7 @@ In our release check, the first query returned `other-item`. The direct owner st
 
 `--dot` writes a Graphviz graph with dashed excluded edges. The text view caps the excluded appendix at four edges. JSON and DOT retain them all.
 
-Exit 0 means the command completed. Exit 1 means bad input or a failed search. Exit 2 means a partial graph, including a failed registry lookup or an unsupported statement. With `--strict`, a complete graph exits 3 unless the result is `listed`. A partial graph still exits 2. Use this to queue manual review. A zero exit code never certifies ownership.
+Exit 0 means the command completed. Exit 1 means bad input or a failed search. Exit 2 means a partial graph, including a failed registry lookup or an unsupported statement. A Wikidata statement that a company has no parent, owner or website is an answer and doesn't make the graph partial. With `--strict`, a complete graph exits 3 unless the result is `listed`. A partial graph still exits 2. Use this to queue manual review. A zero exit code never certifies ownership.
 
 ## Evidence and limits
 
