@@ -66,6 +66,31 @@ test('skips credential URLs, invalid properties and unsupported values', () => {
   assert.equal(r.skipped, 4)
   assert.equal(r.facts.length, 0)
 })
+test('a statement that there is no parent is an answer, an unknown parent is a gap', async () => {
+  const without = (property, snaktype) => ({ rank: 'normal', mainsnak: { property, snaktype } })
+  for (const [snaktype, partial] of [
+    ['novalue', false],
+    ['somevalue', true],
+  ]) {
+    const r = await collect(['Q1'], async () =>
+      item({ P856: [site()], P749: [without('P749', snaktype)] }),
+    )
+    const g = build('www.example.com', r)
+    assert.equal(g.outcome, 'listed')
+    assert.equal(g.partial, partial)
+  }
+})
+test('uses the shared label when there is no English one', () => {
+  const named = (labels) => {
+    const data = item({})
+    data.entities.Q1.labels = labels
+    return parseItem('Q1', data).name
+  }
+  const mul = { language: 'mul', value: 'Instagram' }
+  assert.equal(named({ mul, de: { language: 'de', value: 'Instagram (Dienst)' } }), 'Instagram')
+  assert.equal(named({ mul, en: { language: 'en', value: 'Instagram app' } }), 'Instagram app')
+  assert.equal(named({ de: { language: 'de', value: 'Bäckerei' } }), 'Q1')
+})
 test('rank, end, snapshot, unknown and future qualifiers', () => {
   const date = (time) => ({ qualifiers: { P580: [{ datavalue: { value: { time } } }] } })
   const r = parseItem(
