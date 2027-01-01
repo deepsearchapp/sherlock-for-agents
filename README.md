@@ -19,7 +19,7 @@ node src/cli.js demo
 The fictional bakery's record links to its parent. Only the parent lists the host you asked about.
 
 ```text
-RELATED-ONLY   A parent or owner lists this host. The subject has no eligible listing for it.
+RELATED-ONLY   A parent, owner or operator lists this host. The subject has no eligible listing for it.
 
 Evidence
   E2  Harbor Bread (BAKERY) → parent → Harbor Foods (GROUP)  [P749]
@@ -33,6 +33,8 @@ node src/cli.js demo bread.example --json   # listed
 node src/cli.js demo old.example            # excluded-only
 node src/cli.js demo --dot > bakery.dot     # optional Graphviz input
 ```
+
+To give it to your agent as a skill, run `npx skills add deepsearchapp/sherlock-for-agents` in your project.
 
 ## Check a public company
 
@@ -52,9 +54,12 @@ node src/cli.js trace www.microsoft.com Q364 Q28771536 Q2283
 
 # Check whether more than one selected item lists github.com.
 node src/cli.js trace github.com Q364 Q28771536 Q2283 --json
+
+# Start with Microsoft and see how LinkedIn leads up to it.
+node src/cli.js trace www.linkedin.com Q2283 Q213660 Q127278673
 ```
 
-In our release check, the first query returned `other-item`. The direct owner statement was deprecated. Adding the intermediate record exposed a three-edge path through owner, parent and website. The result became `related-only`. The last query returned `shared`. You can inspect the [GitHub item](https://www.wikidata.org/w/index.php?title=Q364&oldid=2585905435), [intermediate item](https://www.wikidata.org/w/index.php?title=Q28771536&oldid=2499177985) and [Microsoft item](https://www.wikidata.org/w/index.php?title=Q2283&oldid=2585860378) from that run. Live records change.
+In our release check, the first query returned `other-item`. The direct owner statement was deprecated. Adding the intermediate record exposed a three-edge path through owner, parent and website. The result became `related-only`. The third query returned `shared`. You can inspect the [GitHub item](https://www.wikidata.org/w/index.php?title=Q364&oldid=2585905435), [intermediate item](https://www.wikidata.org/w/index.php?title=Q28771536&oldid=2499177985) and [Microsoft item](https://www.wikidata.org/w/index.php?title=Q2283&oldid=2585860378) from that run. Live records change.
 
 ## Read a result
 
@@ -62,21 +67,21 @@ In our release check, the first query returned `other-item`. The direct owner st
 | --- | --- |
 | `listed` | Only the subject has an eligible website statement for this host. |
 | `shared` | The subject and at least one other selected item list it. Check for a product and a company using the same host. |
-| `related-only` | A path through parent or owner statements reaches an item that lists it. |
-| `other-item` | Another item lists it. No eligible parent or owner path connects the subject to that listing here. |
+| `related-only` | A path up through parent, owner or operator statements reaches an item that lists it. |
+| `other-item` | Another item lists it, and no such path leads there from the subject. If the other item leads up to the subject instead, as LinkedIn does to Microsoft, `toSubject` shows the steps. |
 | `excluded-only` | The subject has only excluded statements for this host and no selected item has an eligible listing. |
 | `unlisted` | No matching listing was found in the statements read. The report names a similar host if there is one, such as `example.com` for `www.example.com`. |
 | `unknown` | The subject could not be read. |
 
-`--json` returns one object. For a trace, check `partial` and `gaps` first. Resolve `proof` IDs against `edges`. They identify the matching statements or one shortest directed path, in order. Each edge has a source and evidence. Look up `from` and `to` in `nodes`. The `holders` array lists items with eligible website statements. `near` lists the edges to similar hosts, which differ only by `www.` or where one lies under the other. `sources` includes records with no relevant claims. Edge IDs are local to one report. For `find`, read `candidates`.
+`--json` returns one object. For a trace, check `partial` and `gaps` first. Resolve `proof` IDs against `edges`. They identify the matching statements or one shortest directed path, in order. Each edge has a source and evidence. Look up `from` and `to` in `nodes`. The `holders` array lists items with eligible website statements. `toSubject` lists the edges from one of them up to the subject, in order, if the outcome is `other-item` and there is such a path. `near` lists the edges to similar hosts, which differ only by `www.` or where one lies under the other. `sources` includes records with no relevant claims. Edge IDs are local to one report. For `find`, read `candidates`.
 
 `--dot` writes a Graphviz graph with dashed excluded edges. The text view caps the excluded appendix at four edges. JSON and DOT retain them all.
 
-Exit 0 means the command completed. Exit 1 means bad input or a failed search. Exit 2 means a partial graph, including a failed registry lookup or an unsupported statement. A Wikidata statement that a company has no parent, owner or website is an answer and doesn't make the graph partial. With `--strict`, a complete graph exits 3 unless the result is `listed`. A partial graph still exits 2. Use this to queue manual review. A zero exit code never certifies ownership.
+Exit 0 means the command completed. Exit 1 means bad input or a failed search. Exit 2 means a partial graph, including a failed registry lookup or an unsupported statement. A Wikidata statement that a company has no parent, owner, operator or website is an answer and doesn't make the graph partial. With `--strict`, a complete graph exits 3 unless the result is `listed`. A partial graph still exits 2. Use this to queue manual review. A zero exit code never certifies ownership.
 
 ## Evidence and limits
 
-- Wikidata supplies official website (P856), parent organization (P749), owned by (P127) and Legal Entity Identifier (P1278) statements. Each live item links to the revision read. Multiple paths and languages on one host are grouped, with individual statement IDs and reference counts in JSON. Multiple statements can come from one source.
+- Wikidata supplies official website (P856), parent organization (P749), owned by (P127), operator (P137) and Legal Entity Identifier (P1278) statements. Many online services, such as LinkedIn and PayPal, only name the company that operates them, and that company's item names the parent. Each live item links to the revision read. Multiple paths and languages on one host are grouped, with individual statement IDs and reference counts in JSON. Multiple statements can come from one source.
 - Normal and preferred ranks are eligible. Sherlock sets aside deprecated statements, any end date (P582), point-in-time claims (P585) and future or unreadable start dates (P580). This conservative filter can omit valid links. It uses UTC calendar dates as encoded, without precision or calendar conversion. Other qualifiers, including country and language, can narrow a statement. Review the original before citing it.
 - A website match compares the exact ASCII DNS host after case, international name and trailing-dot normalization. It keeps `www` and other subdomains distinct. A similar host is only a hint and never changes the outcome. It ignores paths, ports and schemes on HTTP(S) statements. Redirects, shared hosting and different paths on the same site can matter.
 - An eligible LEI leads to a separate [GLEIF](https://www.gleif.org/) legal name and status record. GLEIF does not corroborate the website or the Wikidata-to-LEI link. Check the name and status yourself. Missing or lapsed identifiers, stale statements, name collisions and incomplete graphs are possible. The tool cannot establish domain control, legal ownership or site safety.

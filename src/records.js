@@ -27,7 +27,13 @@ export function hostname(input) {
   return h
 }
 
-const properties = { P856: 'website', P749: 'parent', P127: 'owner', P1278: 'lei' }
+const properties = {
+  P856: 'website',
+  P749: 'parent',
+  P127: 'owner',
+  P137: 'operator',
+  P1278: 'lei',
+}
 
 function target(property, value) {
   if (property === 'P856') {
@@ -206,10 +212,11 @@ export async function find(
     const results = (data) => data?.search ?? data?.query?.search
     let data = await get(url)
     // MediaWiki can send a transient application error inside HTTP 200.
-    // Retry once for missing results or server lag. Never retry a refusal.
+    // Retry once for missing results, server lag or a busy search. Never retry a refusal.
     if (
       !Array.isArray(results(data)) &&
-      ((!data?.error && !data?.errors) || data?.error?.code === 'maxlag')
+      ((!data?.error && !data?.errors) ||
+        ['maxlag', 'cirrussearch-too-busy-error'].includes(data?.error?.code))
     ) {
       await pause(5000)
       data = await get(url)
@@ -242,9 +249,7 @@ export async function find(
     // In capitals these three words would be search operators.
     srsearch:
       words.replace(/\b(?:AND|OR|NOT)\b/g, (word) => word.toLowerCase()) +
-      ' haswbstatement:' +
-      Object.keys(properties).join('|') +
-      ' haswbstatement:P159|P1454|P414|P31=Q4830453|P31=Q783794',
+      ' haswbstatement:P856|P749|P127|P1278 haswbstatement:P159|P1454|P414|P31=Q4830453|P31=Q783794',
     srprop: 'titlesnippet|snippet',
     srlimit: 6,
   })
