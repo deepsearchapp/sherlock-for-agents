@@ -1,5 +1,8 @@
+import { execFile } from 'node:child_process'
+import { createServer } from 'node:http'
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { promisify } from 'node:util'
 import { hostname, parseItem, parseRegistry, find, collect } from '../src/records.js'
 import { build } from '../src/graph.js'
 
@@ -298,4 +301,22 @@ test('a transient incomplete search gets one delayed retry, a refusal gets none'
     }),
   )
   assert.equal(calls, 3)
+})
+
+const needsProxySupport = !process.allowedNodeEnvironmentFlags.has('--use-env-proxy') && 'needs Node.js 22.21'
+test('the proxy from the environment is used, and a blocked site is named', {skip: needsProxySupport}, async () => {
+  const asked = []
+  const proxy = createServer().on('connect', (request, socket) => {
+    asked.push(request.url)
+    socket.end('HTTP/1.1 403 Forbidden\r\n\r\n')
+  })
+  await new Promise(resolve => proxy.listen(0, '127.0.0.1', resolve))
+  const address = '127.0.0.1:' + proxy.address().port
+  const env = {...process.env, https_proxy: address, HTTPS_PROXY: address, no_proxy: '', NO_PROXY: '', NODE_USE_ENV_PROXY: ''}
+  const run = promisify(execFile)(process.execPath, ['src/cli.js', 'find', 'Example'], {env})
+  const {code, stderr} = await run.catch(error => error)
+  proxy.close()
+  assert.deepEqual(asked, ['www.wikidata.org:443'])
+  assert.equal(code, 1)
+  assert.match(stderr, /^Search failed\. Could not reach www\.wikidata\.org: .*403/)
 })

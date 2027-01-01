@@ -1,6 +1,7 @@
 #!/usr/bin/env node
+import './proxy.js'
 import { parseArgs } from 'node:util'
-import { hostname, collect, find } from './records.js'
+import { hostname, collect, failure, find } from './records.js'
 import { demo } from './demo.js'
 import { build, render, dot } from './graph.js'
 
@@ -35,8 +36,8 @@ try {
   else if (command === 'find') {
     if (params.length !== 1 || values.dot || values.strict)
       throw Error('Use find "company name" [--json]')
-    const candidates = await find(params[0]).catch(() => {
-      throw Error('Search failed. Check the public name and Wikidata availability.')
+    const candidates = await find(params[0]).catch((e) => {
+      throw Error('Search failed. ' + failure(e, 'Check the public name and Wikidata availability.'))
     })
     const lines = (match) =>
       candidates
