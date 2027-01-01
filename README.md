@@ -11,7 +11,7 @@ Sherlock checks an exact hostname against public records you choose. It shows th
 ## Try it offline
 
 ```sh
-git clone --depth 1 --branch v1.2.0 https://github.com/deepsearchapp/sherlock-for-agents.git
+git clone --depth 1 --branch v1.3.0 https://github.com/deepsearchapp/sherlock-for-agents.git
 cd sherlock-for-agents
 node src/cli.js demo
 ```
@@ -93,10 +93,10 @@ Exit 0 means the command completed. Exit 1 means bad input or a failed search. E
 
 ## Install or contribute
 
-The release includes an offline package. Download the `.tgz` from [v1.2.0](https://github.com/deepsearchapp/sherlock-for-agents/releases/tag/v1.2.0) into an empty directory and run
+The release includes an offline package. Download the `.tgz` from [v1.3.0](https://github.com/deepsearchapp/sherlock-for-agents/releases/tag/v1.3.0) into an empty directory and run
 
 ```sh
-npm install --offline --ignore-scripts --no-audit --no-fund ./deepsearchapp-sherlock-for-agents-1.2.0.tgz
+npm install --offline --ignore-scripts --no-audit --no-fund ./deepsearchapp-sherlock-for-agents-1.3.0.tgz
 ./node_modules/.bin/sherlock-for-agents demo
 ```
 
