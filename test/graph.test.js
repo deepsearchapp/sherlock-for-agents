@@ -56,6 +56,32 @@ test('never follows relationships backwards', () => {
   d.ids.reverse()
   assert.equal(build('bread.example', d).outcome, 'other-item')
 })
+test('the way up from another item to the subject is shown, and its listing stays its own', () => {
+  const d = demo()
+  d.ids.reverse()
+  const g = build('bread.example', d)
+  assert.equal(g.outcome, 'other-item')
+  assert.deepEqual(
+    g.toSubject.map((id) => g.edges.find((e) => e.id === id).kind),
+    ['parent'],
+  )
+  assert.match(
+    render(g),
+    /The subject is above it[^]*up to the subject\n.*Harbor Bread.* → parent → Harbor Foods/,
+  )
+  subject(d).facts[1].excluded = 'deprecated'
+  const without = build('bread.example', d)
+  assert.deepEqual(without.toSubject, [])
+  assert.match(render(without), /No eligible parent, owner or operator statement for Harbor Bread/)
+  assert.deepEqual(build('bread.example', demo()).toSubject, [])
+})
+test('an operator leads up like a parent or owner', () => {
+  const d = demo()
+  subject(d).facts[1].kind = 'operator'
+  assert.equal(build(host, d).outcome, 'related-only')
+  d.ids.reverse()
+  assert.equal(build('bread.example', d).toSubject.length, 1)
+})
 test('repeated locale statements retain their evidence and count as one host', () => {
   const d = demo()
   subject(d).facts.push(subject(d).facts[0])

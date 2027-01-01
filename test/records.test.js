@@ -55,6 +55,13 @@ test('keeps the source revision, references and statement ID without leaking pat
   assert.equal(r.facts[0].statement, 'Q1$fiction')
   assert.ok(!JSON.stringify(r).includes('private'))
 })
+test('reads who operates a service', () => {
+  const r = parseItem('Q1', item({ P137: [stmt('P137', { id: 'Q2' })] }))
+  assert.deepEqual(
+    r.facts.map((f) => [f.kind, f.value, f.property]),
+    [['operator', 'Q2', 'P137']],
+  )
+})
 test('skips credential URLs, invalid properties and unsupported values', () => {
   const r = parseItem(
     'Q1',
@@ -302,6 +309,18 @@ test('a transient incomplete search gets one delayed retry, a refusal gets none'
     }),
   )
   assert.equal(calls, 3)
+})
+
+test('a busy search gets one delayed retry', async () => {
+  const answers = [{ error: { code: 'cirrussearch-too-busy-error' } }, { search: [{ id: 'Q1' }] }]
+  const waits = []
+  const results = await find(
+    'Bakery',
+    async () => answers.shift(),
+    (ms) => waits.push(ms),
+  )
+  assert.deepEqual(waits, [5000])
+  assert.equal(results[0].id, 'Q1')
 })
 
 const needsProxySupport = !process.allowedNodeEnvironmentFlags.has('--use-env-proxy') && 'needs Node.js 22.21'

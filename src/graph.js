@@ -1,14 +1,14 @@
-// Only walk from the subject to explicitly selected parents or owners.
-// The website at the end of a path belongs to the final item's statements.
-function relatedPath(subject, holders, edges) {
-  const queue = [{ id: subject, path: [] }]
-  const seen = new Set([subject])
+const leadsUp = (edge) => ['parent', 'owner', 'operator'].includes(edge.kind)
+
+// The shortest way up from one of the items, only through explicitly selected parents, owners or operators.
+function relatedPath(items, goals, edges) {
+  const queue = items.map((id) => ({ id, path: [] }))
+  const seen = new Set(items)
   for (const { id, path } of queue) {
     for (const edge of edges) {
-      if (edge.from !== id || !['parent', 'owner'].includes(edge.kind) || seen.has(edge.to))
-        continue
+      if (edge.from !== id || !leadsUp(edge) || seen.has(edge.to)) continue
       const next = [...path, edge.id]
-      if (holders.includes(edge.to)) return next
+      if (goals.includes(edge.to)) return next
       seen.add(edge.to)
       queue.push({ id: edge.to, path: next })
     }
@@ -70,7 +70,7 @@ export function build(host, records) {
   const matches = usable.filter((e) => e.kind === 'website' && e.to === host)
   const holders = matches.map((e) => e.from)
   const direct = matches.find((e) => e.from === subject)
-  const path = direct ? [] : relatedPath(subject, holders, usable)
+  const path = direct ? [] : relatedPath([subject], holders, usable)
   const last = edges.find((e) => e.id === path.at(-1))?.to
   const historical = edges.filter(
     (e) => e.excluded && e.from === subject && e.kind === 'website' && e.to === host,
@@ -85,6 +85,8 @@ export function build(host, records) {
   const near = direct
     ? []
     : usable.filter((e) => e.kind === 'website' && e.to !== host && similar(e.to, host))
+  // The subject can also own the item that lists the host. That listing stays the other item's.
+  const toSubject = outcome === 'other-item' ? relatedPath(holders, [subject], usable) : []
   const proof = direct
     ? matches.map((e) => e.id)
     : last
@@ -100,6 +102,7 @@ export function build(host, records) {
     outcome,
     holders,
     proof,
+    toSubject,
     near: near.map((e) => e.id),
     partial: gaps.length > 0,
     gaps,
@@ -114,8 +117,10 @@ export function build(host, records) {
 const summary = {
   listed: 'The subject lists this exact host.',
   shared: 'Several selected items list this host, including the subject.',
-  'related-only': 'A parent or owner lists this host. The subject has no eligible listing for it.',
+  'related-only':
+    'A parent, owner or operator lists this host. The subject has no eligible listing for it.',
   'other-item': 'Another item lists this host. No eligible path from the subject was found.',
+  above: 'Another item lists this host. The subject is above it as a parent, owner or operator.',
   'excluded-only': 'Only excluded statements link this subject to the host.',
   unlisted: 'No eligible listing for this host in the records read.',
   unknown: 'The subject could not be checked.',
@@ -132,7 +137,10 @@ export function render(g) {
   const lines = [
     g.fictional ? 'FICTIONAL EXAMPLE' : g.checkedAt,
     label(g.subject) + '  /  ' + g.host,
-    (g.partial ? 'PARTIAL · ' : '') + g.outcome.toUpperCase() + '   ' + summary[g.outcome],
+    (g.partial ? 'PARTIAL · ' : '') +
+      g.outcome.toUpperCase() +
+      '   ' +
+      summary[g.toSubject.length ? 'above' : g.outcome],
   ]
   for (const gap of g.gaps) lines.push('! ' + gap.id + '  ' + gap.reason)
   function line(e) {
@@ -157,8 +165,14 @@ export function render(g) {
   }
   const listed = (ids) => ids.map((id) => line(g.edges.find((e) => e.id === id)))
   if (g.proof.length) lines.push('', 'Evidence', ...listed(g.proof))
+  if (g.toSubject.length) lines.push('', 'From that item up to the subject', ...listed(g.toSubject))
+  else if (g.outcome === 'other-item')
+    for (const id of g.holders)
+      if (!g.edges.some((e) => e.from === id && leadsUp(e) && !e.excluded))
+        lines.push('', 'No eligible parent, owner or operator statement for ' + label(id))
   if (g.near.length) lines.push('', 'Similar host, not the one you asked for', ...listed(g.near))
-  const others = g.edges.filter((e) => !g.proof.includes(e.id) && !g.near.includes(e.id))
+  const shown = [...g.proof, ...g.toSubject, ...g.near]
+  const others = g.edges.filter((e) => !shown.includes(e.id))
   const rest = others.filter((e) => !e.excluded)
   const ignored = others.filter((e) => e.excluded)
   if (rest.length) lines.push('', 'Other statements', ...rest.map(line))
@@ -205,7 +219,11 @@ export function dot(g) {
         q(e.id + ' ' + e.kind + (e.excluded ? ' (' + e.excluded + ')' : '')) +
         ',tooltip=' +
         q(e.source) +
-        (e.excluded ? ',style=dashed' : g.proof.includes(e.id) ? ',penwidth=3' : '') +
+        (e.excluded
+          ? ',style=dashed'
+          : [...g.proof, ...g.toSubject].includes(e.id)
+            ? ',penwidth=3'
+            : '') +
         '];',
     )
   }
