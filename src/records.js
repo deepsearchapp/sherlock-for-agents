@@ -137,6 +137,10 @@ async function read(url) {
       Accept: 'application/json',
       'User-Agent': 'SherlockForAgents/1.1 (https://github.com/deepsearchapp/sherlock-for-agents)',
     },
+  }).catch((error) => {
+    // Node.js only says "fetch failed". The reason is behind it, such as a proxy that blocks the site.
+    while (error.cause) error = error.cause
+    throw Error('Could not reach ' + new URL(url).host + ': ' + (error.message || error.code))
   })
   if (!response.ok) {
     await response.body?.cancel()
@@ -288,6 +292,6 @@ export async function collect(ids, get = read) {
   return { ids, items, registry, gaps, checkedAt: new Date().toISOString() }
 }
 
-function failure(e) {
-  return /^HTTP \d{3}$/.test(e.message) ? e.message : 'Record unavailable or invalid'
+export function failure(e, otherwise = 'Record unavailable or invalid') {
+  return /^HTTP \d{3}$|^Could not reach /.test(e.message) ? e.message : otherwise
 }
