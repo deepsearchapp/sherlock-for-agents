@@ -1,6 +1,6 @@
 {
   "name": "@deepsearchapp/sherlock-for-agents",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "Trace a website claim through company records, one cited edge at a time.",
   "type": "module",
