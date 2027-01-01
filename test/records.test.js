@@ -4,7 +4,7 @@ import { createServer } from 'node:http'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { promisify } from 'node:util'
-import { hostname, parseItem, parseRegistry, find, collect, withNames } from '../src/records.js'
+import { hostname, parseItem, parseRegistry, find, collect, failure, withNames } from '../src/records.js'
 import { build, render } from '../src/graph.js'
 
 const stmt = (property, value, extra = {}) => ({
@@ -375,6 +375,21 @@ test('a busy search gets one delayed retry', async () => {
   )
   assert.deepEqual(waits, [5000])
   assert.equal(results[0].id, 'Q1')
+})
+
+test('a search that Wikidata cannot answer says why', async () => {
+  const info = 'Search is currently too busy. Please try again later.'
+  for (const [error, message] of [
+    [{ code: 'cirrussearch-too-busy-error', info }, 'Wikidata could not answer: ' + info],
+    [{ code: 'ratelimited' }, 'Wikidata could not answer: ratelimited'],
+    [{ code: 'internal_api_error', info: 'a\u001b[2J\nb' }, 'Wikidata could not answer: a [2J b'],
+  ]) {
+    const e = await find('Bakery', async () => ({ error }), () => {}).catch((e) => e)
+    assert.equal(e.message, message)
+    assert.equal(failure(e), message)
+  }
+  const e = await find('Bakery', async () => ({}), () => {}).catch((e) => e)
+  assert.equal(failure(e, 'Check the name.'), 'Check the name.')
 })
 
 const needsProxySupport = !process.allowedNodeEnvironmentFlags.has('--use-env-proxy') && 'needs Node.js 22.21'

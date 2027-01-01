@@ -233,7 +233,12 @@ export async function find(
       await pause(5000)
       data = await get(url)
     }
-    if (!Array.isArray(results(data))) throw Error('Search unavailable')
+    if (!Array.isArray(results(data))) {
+      const { code, info } = data?.error ?? {}
+      throw Error(
+        code ? `Wikidata could not answer: ${clean(info) || clean(code)}` : 'Search unavailable',
+      )
+    }
     return results(data)
   }
   const candidates = (rows, match) =>
@@ -334,5 +339,7 @@ export async function withNames(records, get = read) {
 }
 
 export function failure(e, otherwise = 'Record unavailable or invalid') {
-  return /^HTTP \d{3}$|^Could not reach /.test(e.message) ? e.message : otherwise
+  return /^HTTP \d{3}$|^Could not reach |^Wikidata could not answer: /.test(e.message)
+    ? e.message
+    : otherwise
 }
