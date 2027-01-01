@@ -135,7 +135,7 @@ async function read(url) {
     signal: AbortSignal.timeout(15000),
     headers: {
       Accept: 'application/json',
-      'User-Agent': 'SherlockForAgents/1.0 (https://github.com/deepsearchapp/sherlock-for-agents)',
+      'User-Agent': 'SherlockForAgents/1.1 (https://github.com/deepsearchapp/sherlock-for-agents)',
     },
   })
   if (!response.ok) {
