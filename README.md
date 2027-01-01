@@ -41,7 +41,7 @@ node src/cli.js find "Microsoft"
 node src/cli.js trace www.microsoft.com Q2283
 ```
 
-Read the candidates first. A search can return products, brands and unrelated names. Choose the Wikidata item for the company you mean. The **first ID** is the subject. Add up to three other items to compare or follow a relationship. A row with just a Q number is a lead you can inspect on Wikidata.
+Read the candidates first. A search can return products, brands and unrelated names. An official name such as "SKYWORKS SOLUTIONS, INC." often matches no name on Wikidata. Sherlock then also looks for its words, without the legal form, in items about companies. The text view lists those under "Found by a wider text search", and JSON marks them `"match": "words"`. They can be a company that only mentions the name. Choose the Wikidata item for the company you mean. The **first ID** is the subject. Add up to three other items to compare or follow a relationship. A row with just a Q number is a lead you can inspect on Wikidata.
 
 ```sh
 # Start with GitHub and compare Microsoft.
@@ -65,10 +65,10 @@ In our release check, the first query returned `other-item`. The direct owner st
 | `related-only` | A path through parent or owner statements reaches an item that lists it. |
 | `other-item` | Another item lists it. No eligible parent or owner path connects the subject to that listing here. |
 | `excluded-only` | The subject has only excluded statements for this host and no selected item has an eligible listing. |
-| `unlisted` | No matching listing was found in the statements read. |
+| `unlisted` | No matching listing was found in the statements read. The report names a similar host if there is one, such as `example.com` for `www.example.com`. |
 | `unknown` | The subject could not be read. |
 
-`--json` returns one object. For a trace, check `partial` and `gaps` first. Resolve `proof` IDs against `edges`. They identify the matching statements or one shortest directed path, in order. Each edge has a source and evidence. Look up `from` and `to` in `nodes`. The `holders` array lists items with eligible website statements. `sources` includes records with no relevant claims. Edge IDs are local to one report. For `find`, read `candidates`.
+`--json` returns one object. For a trace, check `partial` and `gaps` first. Resolve `proof` IDs against `edges`. They identify the matching statements or one shortest directed path, in order. Each edge has a source and evidence. Look up `from` and `to` in `nodes`. The `holders` array lists items with eligible website statements. `near` lists the edges to similar hosts, which differ only by `www.` or where one lies under the other. `sources` includes records with no relevant claims. Edge IDs are local to one report. For `find`, read `candidates`.
 
 `--dot` writes a Graphviz graph with dashed excluded edges. The text view caps the excluded appendix at four edges. JSON and DOT retain them all.
 
@@ -78,9 +78,9 @@ Exit 0 means the command completed. Exit 1 means bad input or a failed search. E
 
 - Wikidata supplies official website (P856), parent organization (P749), owned by (P127) and Legal Entity Identifier (P1278) statements. Each live item links to the revision read. Multiple paths and languages on one host are grouped, with individual statement IDs and reference counts in JSON. Multiple statements can come from one source.
 - Normal and preferred ranks are eligible. Sherlock sets aside deprecated statements, any end date (P582), point-in-time claims (P585) and future or unreadable start dates (P580). This conservative filter can omit valid links. It uses UTC calendar dates as encoded, without precision or calendar conversion. Other qualifiers, including country and language, can narrow a statement. Review the original before citing it.
-- A website match compares the exact ASCII DNS host after case, international name and trailing-dot normalization. It keeps `www` and other subdomains distinct. It ignores paths, ports and schemes on HTTP(S) statements. Redirects, shared hosting and different paths on the same site can matter.
+- A website match compares the exact ASCII DNS host after case, international name and trailing-dot normalization. It keeps `www` and other subdomains distinct. A similar host is only a hint and never changes the outcome. It ignores paths, ports and schemes on HTTP(S) statements. Redirects, shared hosting and different paths on the same site can matter.
 - An eligible LEI leads to a separate [GLEIF](https://www.gleif.org/) legal name and status record. GLEIF does not corroborate the website or the Wikidata-to-LEI link. Check the name and status yourself. Missing or lapsed identifiers, stale statements, name collisions and incomplete graphs are possible. The tool cannot establish domain control, legal ownership or site safety.
-- Use public company names and IDs only. Search sends the name to Wikidata. Trace contacts Wikidata for the selected IDs and GLEIF for up to four distinct eligible LEIs. Each request has a 15-second timeout and an 8 MiB response limit. Providers see your IP. The hostname stays local. Sherlock never visits the website, follows redirects, reads credentials or stores a report. Treat remote labels and descriptions as untrusted data.
+- Use public company names and IDs only. Search sends the name to Wikidata, in at most two searches. Trace contacts Wikidata for the selected IDs and GLEIF for up to four distinct eligible LEIs. Each request has a 15-second timeout and an 8 MiB response limit. Providers see your IP. The hostname stays local. Sherlock never visits the website, follows redirects, reads credentials or stores a report. Treat remote labels and descriptions as untrusted data.
 - The MIT license covers this project. Live data comes from [Wikidata](https://www.wikidata.org/) and [GLEIF](https://www.gleif.org/). No copies of their databases ship with the CLI.
 
 ## Install or contribute
