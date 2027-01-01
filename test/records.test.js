@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process'
+import { execFile, spawnSync } from 'node:child_process'
 import { createServer } from 'node:http'
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -319,4 +319,11 @@ test('the proxy from the environment is used, and a blocked site is named', {ski
   assert.deepEqual(asked, ['www.wikidata.org:443'])
   assert.equal(code, 1)
   assert.match(stderr, /^Search failed\. Could not reach www\.wikidata\.org: .*403/)
+})
+
+const blocked = 'data:text/javascript,globalThis.fetch=async()=>new Response("",{status:403,headers:{"x-deny-reason":"host_not_allowed"}})'
+test('a proxy that answers in place of the site is recognized', () => {
+  const {status, stderr} = spawnSync(process.execPath, ['--import', blocked, 'src/cli.js', 'find', 'Example'], {encoding: 'utf8'})
+  assert.equal(status, 1)
+  assert.match(stderr, /Could not reach www\.wikidata\.org: a proxy blocked the request/)
 })
