@@ -75,6 +75,29 @@ test('the way up from another item to the subject is shown, and its listing stay
   assert.match(render(without), /No eligible parent, owner or operator statement for Harbor Bread/)
   assert.deepEqual(build('bread.example', demo()).toSubject, [])
 })
+test('a listing without an owner says so and names who makes the service as a lead', () => {
+  const d = demo()
+  assert.deepEqual(build('bread.example', d).withoutOwner, ['GROUP'])
+  assert.doesNotMatch(render(build('bread.example', d)), /No eligible parent/)
+
+  subject(d).facts[1].excluded = 'end-qualified'
+  subject(d).facts.push({ kind: 'developer', value: 'GROUP', property: 'P178' })
+  const g = build('bread.example', d)
+  assert.equal(g.outcome, 'listed')
+  assert.deepEqual(g.withoutOwner, ['BAKERY', 'GROUP'])
+  assert.match(
+    render(g),
+    /\n\nNo eligible parent, owner or operator statement for Harbor Bread \(BAKERY\)\n  E4 .* → developer → Harbor Foods \(GROUP\)  \[P178\]\n\n/,
+  )
+  // A developer is no step up to the group, whose website is its own.
+  assert.equal(build(host, d).outcome, 'other-item')
+
+  // The record can also state that there is no owner.
+  subject(d).none = ['website']
+  assert.deepEqual(build('bread.example', d).withoutOwner, ['BAKERY', 'GROUP'])
+  subject(d).none = ['owner']
+  assert.deepEqual(build('bread.example', d).withoutOwner, ['GROUP'])
+})
 test('an operator leads up like a parent or owner', () => {
   const d = demo()
   subject(d).facts[1].kind = 'operator'

@@ -32,8 +32,13 @@ const properties = {
   P749: 'parent',
   P127: 'owner',
   P137: 'operator',
+  P178: 'developer',
+  P123: 'publisher',
+  P126: 'maintainer',
   P1278: 'lei',
 }
+// Who makes or maintains a service is a lead to the company behind it, not a statement that it owns or runs it.
+export const leadKinds = ['developer', 'publisher', 'maintainer']
 
 function target(property, value) {
   if (property === 'P856') {
@@ -50,6 +55,9 @@ function target(property, value) {
   return itemId(value?.id) ? value.id : undefined
 }
 
+// A name shared by all languages can be stored only under "mul".
+const label = (item) => clean(item?.labels?.en?.value) || clean(item?.labels?.mul?.value)
+
 // Keep the statement ID and revision. Multiple translations of one host are
 // multiple statements, never multiple independent sources.
 export function parseItem(id, data, today = new Date().toISOString().slice(0, 10)) {
@@ -65,19 +73,23 @@ export function parseItem(id, data, today = new Date().toISOString().slice(0, 10
   )
     throw Error('Invalid or missing Wikidata item')
   const facts = []
+  const none = []
   let skipped = 0
   for (const [property, kind] of Object.entries(properties)) {
     for (const stmt of item.claims[property] ?? []) {
       // Wikidata can state that an item has no parent, owner or website.
       // That is an answer, not a gap.
-      if (stmt.mainsnak?.snaktype === 'novalue') continue
+      if (stmt.mainsnak?.snaktype === 'novalue') {
+        if (stmt.rank !== 'deprecated') none.push(kind)
+        continue
+      }
       const value = target(property, stmt.mainsnak?.datavalue?.value)
       if (
         !value ||
         stmt.mainsnak?.property !== property ||
         !['normal', 'preferred', 'deprecated'].includes(stmt.rank)
       ) {
-        skipped++
+        if (!leadKinds.includes(kind)) skipped++
         continue
       }
       const q = stmt.qualifiers ?? {}
@@ -106,9 +118,9 @@ export function parseItem(id, data, today = new Date().toISOString().slice(0, 10
   }
   return {
     id,
-    // A name shared by all languages can be stored only under "mul".
-    name: clean(item.labels?.en?.value) || clean(item.labels?.mul?.value) || id,
+    name: label(item) || id,
     facts,
+    none,
     skipped,
     source: 'https://www.wikidata.org/w/index.php?title=' + id + '&oldid=' + item.lastrevid,
   }
@@ -295,6 +307,30 @@ export async function collect(ids, get = read) {
     }
   }
   return { ids, items, registry, gaps, checkedAt: new Date().toISOString() }
+}
+
+// Statements lead to items by number. Ask for the names of those that nobody selected.
+// They are no evidence, and without them the report still holds.
+export async function withNames(records, get = read) {
+  const others = records.items
+    .flatMap((i) => i.facts)
+    .filter((f) => itemId(f.value) && !records.ids.includes(f.value))
+    .sort((a, b) => !!a.excluded - !!b.excluded)
+    .map((f) => f.value)
+  const ids = [...new Set(others)].slice(0, 50)
+  if (!ids.length) return records
+  const data = await get(
+    'https://www.wikidata.org/w/api.php?' +
+      new URLSearchParams({
+        action: 'wbgetentities',
+        ids: ids.join('|'),
+        props: 'labels',
+        languages: 'en|mul',
+        format: 'json',
+      }),
+  ).catch(() => {})
+  const names = Object.fromEntries(ids.map((id) => [id, label(data?.entities?.[id]) || id]))
+  return { ...records, names }
 }
 
 export function failure(e, otherwise = 'Record unavailable or invalid') {

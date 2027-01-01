@@ -1,4 +1,7 @@
-const leadsUp = (edge) => ['parent', 'owner', 'operator'].includes(edge.kind)
+import { leadKinds } from './records.js'
+
+const upward = ['parent', 'owner', 'operator']
+const leadsUp = (edge) => upward.includes(edge.kind)
 
 // The shortest way up from one of the items, only through explicitly selected parents, owners or operators.
 function relatedPath(items, goals, edges) {
@@ -23,7 +26,7 @@ function similar(a, b) {
 }
 
 export function build(host, records) {
-  const { ids, items, registry, gaps, checkedAt, fictional = false } = records
+  const { ids, items, registry, names = {}, gaps, checkedAt, fictional = false } = records
   const subject = ids[0]
   const nodes = new Map(),
     groups = new Map()
@@ -36,7 +39,7 @@ export function build(host, records) {
     node(item.id, 'item', item.name)
     for (const fact of item.facts) {
       const { kind, value, excluded, ...evidence } = fact
-      node(value, kind === 'website' ? 'host' : kind === 'lei' ? 'lei' : 'item')
+      node(value, kind === 'website' ? 'host' : kind === 'lei' ? 'lei' : 'item', names[value])
       const key = [item.id, kind, value, excluded].join('|')
       if (!groups.has(key))
         groups.set(key, {
@@ -87,6 +90,14 @@ export function build(host, records) {
     : usable.filter((e) => e.kind === 'website' && e.to !== host && similar(e.to, host))
   // The subject can also own the item that lists the host. That listing stays the other item's.
   const toSubject = outcome === 'other-item' ? relatedPath(holders, [subject], usable) : []
+  // A listing says nothing about who owns or runs the site. Name the records that don't say it either.
+  const withoutOwner = items
+    .filter(
+      (i) =>
+        !i.none?.some((kind) => upward.includes(kind)) &&
+        !usable.some((e) => e.from === i.id && leadsUp(e)),
+    )
+    .map((i) => i.id)
   const proof = direct
     ? matches.map((e) => e.id)
     : last
@@ -103,6 +114,7 @@ export function build(host, records) {
     holders,
     proof,
     toSubject,
+    withoutOwner,
     near: near.map((e) => e.id),
     partial: gaps.length > 0,
     gaps,
@@ -165,13 +177,23 @@ export function render(g) {
   }
   const listed = (ids) => ids.map((id) => line(g.edges.find((e) => e.id === id)))
   if (g.proof.length) lines.push('', 'Evidence', ...listed(g.proof))
+  const shown = [...g.proof, ...g.toSubject]
   if (g.toSubject.length) lines.push('', 'From that item up to the subject', ...listed(g.toSubject))
-  else if (g.outcome === 'other-item')
-    for (const id of g.holders)
-      if (!g.edges.some((e) => e.from === id && leadsUp(e) && !e.excluded))
-        lines.push('', 'No eligible parent, owner or operator statement for ' + label(id))
+  else
+    for (const id of [g.subject, ...(g.outcome === 'other-item' ? g.holders : [])]) {
+      if (!g.withoutOwner.includes(id)) continue
+      const leads = g.edges
+        .filter((e) => e.from === id && leadKinds.includes(e.kind) && !e.excluded)
+        .map((e) => e.id)
+      lines.push(
+        '',
+        'No eligible parent, owner or operator statement for ' + label(id),
+        ...listed(leads),
+      )
+      shown.push(...leads)
+    }
   if (g.near.length) lines.push('', 'Similar host, not the one you asked for', ...listed(g.near))
-  const shown = [...g.proof, ...g.toSubject, ...g.near]
+  shown.push(...g.near)
   const others = g.edges.filter((e) => !shown.includes(e.id))
   const rest = others.filter((e) => !e.excluded)
   const ignored = others.filter((e) => e.excluded)
