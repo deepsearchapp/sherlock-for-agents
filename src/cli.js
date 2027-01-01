@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import './proxy.js'
 import { parseArgs } from 'node:util'
-import { hostname, collect, failure, find } from './records.js'
+import { hostname, collect, failure, find, withNames } from './records.js'
 import { demo } from './demo.js'
 import { build, render, dot } from './graph.js'
 
@@ -54,7 +54,8 @@ try {
     if (!['trace', 'demo'].includes(command) || (command === 'demo' && params.length > 1))
       throw Error('See --help for usage')
     const host = hostname(params[0] ?? (command === 'demo' ? 'foods.example' : ''))
-    const graph = build(host, command === 'demo' ? demo() : await collect(params.slice(1)))
+    const records = command === 'demo' ? demo() : await withNames(await collect(params.slice(1)))
+    const graph = build(host, records)
     console.log(json ? JSON.stringify(graph, null, 2) : values.dot ? dot(graph) : render(graph))
     if (graph.partial) process.exitCode = 2
     else if (values.strict && graph.outcome !== 'listed') process.exitCode = 3

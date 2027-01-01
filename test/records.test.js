@@ -4,8 +4,8 @@ import { createServer } from 'node:http'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { promisify } from 'node:util'
-import { hostname, parseItem, parseRegistry, find, collect } from '../src/records.js'
-import { build } from '../src/graph.js'
+import { hostname, parseItem, parseRegistry, find, collect, withNames } from '../src/records.js'
+import { build, render } from '../src/graph.js'
 
 const stmt = (property, value, extra = {}) => ({
   id: 'Q1$fiction',
@@ -90,6 +90,60 @@ test('a statement that there is no parent is an answer, an unknown parent is a g
     assert.equal(g.outcome, 'listed')
     assert.equal(g.partial, partial)
   }
+})
+test('an unknown developer leaves no gap, and a stated absence is kept', () => {
+  const r = parseItem(
+    'Q1',
+    item({
+      P178: [
+        { rank: 'normal', mainsnak: { property: 'P178', snaktype: 'somevalue' } },
+        stmt('P178', { id: 'Q2' }),
+      ],
+      P127: [{ rank: 'normal', mainsnak: { property: 'P127', snaktype: 'novalue' } }],
+      P749: [{ rank: 'deprecated', mainsnak: { property: 'P749', snaktype: 'novalue' } }],
+    }),
+  )
+  assert.equal(r.skipped, 0)
+  assert.deepEqual(
+    r.facts.map((f) => [f.kind, f.value]),
+    [['developer', 'Q2']],
+  )
+  assert.deepEqual(r.none, ['owner'])
+})
+test('one more request names the items that the records lead to', async () => {
+  const urls = []
+  const get = async (url) => {
+    urls.push(url)
+    if (!url.includes('wbgetentities'))
+      return item({
+        P749: [stmt('P749', { id: 'Q9' }, { rank: 'deprecated' })],
+        P127: [stmt('P127', { id: 'Q2' }), stmt('P127', { id: 'Q3' })],
+        P178: [stmt('P178', { id: 'Q2' })],
+      })
+    return {
+      entities: {
+        Q2: { labels: { mul: { value: 'Harbor Foods' } } },
+        Q3: { labels: {} },
+        Q9: { labels: { en: { value: 'Old Mill' } } },
+      },
+    }
+  }
+  const text = render(build('north.example', await withNames(await collect(['Q1'], get), get)))
+  const query = new URL(urls.at(-1)).searchParams
+  assert.equal(urls.length, 2)
+  assert.equal(query.get('ids'), 'Q2|Q3|Q9')
+  assert.equal(query.get('props'), 'labels')
+  assert.match(text, /owner → Harbor Foods \(Q2\) /)
+  assert.match(text, /owner → Q3 /)
+  assert.match(text, /parent → Old Mill \(Q9\) .*deprecated/)
+
+  const failing = async (url) => {
+    if (url.includes('wbgetentities')) throw Error('HTTP 503')
+    return get(url)
+  }
+  const g = build('north.example', await withNames(await collect(['Q1'], failing), failing))
+  assert.equal(g.partial, false)
+  assert.match(render(g), /owner → Q2 /)
 })
 test('uses the shared label when there is no English one', () => {
   const named = (labels) => {
