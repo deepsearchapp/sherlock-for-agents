@@ -154,7 +154,11 @@ test('uses the shared label when there is no English one', () => {
   const mul = { language: 'mul', value: 'Instagram' }
   assert.equal(named({ mul, de: { language: 'de', value: 'Instagram (Dienst)' } }), 'Instagram')
   assert.equal(named({ mul, en: { language: 'en', value: 'Instagram app' } }), 'Instagram app')
-  assert.equal(named({ de: { language: 'de', value: 'Bäckerei' } }), 'Q1')
+  // Many companies have a name in their own language only.
+  assert.equal(named({ de: { language: 'de', value: 'Bäckerei' } }), 'Bäckerei')
+  assert.equal(named({ en: { language: 'en', value: ' ' }, de: { value: 'Bäckerei' } }), 'Bäckerei')
+  assert.equal(named({}), 'Q1')
+  assert.equal(named(undefined), 'Q1')
 })
 test('rank, end, snapshot, unknown and future qualifiers', () => {
   const date = (time) => ({ qualifiers: { P580: [{ datavalue: { value: { time } } }] } })
@@ -314,6 +318,82 @@ test('of many items with one name, those that trace can use come first', async (
   const few = wikidata(named.slice(0, 6), [])
   assert.equal((await find('Bread', few.get)).length, 6)
   assert.deepEqual(few.sent, ['Bread'])
+})
+test('a website leads to the items that list it, with the exact host for a trace', async () => {
+  const lists = (...urls) => urls.map((url) => stmt('P856', url))
+  const claims = {
+    Q1: lists('https://www.shop.example/company/home'),
+    Q2: [stmt('P856', 'https://www.shop.example/en/', { qualifiers: { P582: [] } })],
+    Q3: lists('http://shop.example', 'https://www.shop.example/', 'https://other.example/'),
+    Q4: lists('https://www.news.example/'),
+    Q5: lists('https://other.example/'),
+  }
+  // Every item that links to the site, also in a reference. There are too many for news.example.
+  const links = {
+    'shop.example': [
+      ['Q5', 'https://shop.example/press/1'],
+      ['Q1', 'https://www.shop.example/company/home'],
+      ['Q2', 'https://www.shop.example/en/'],
+      ['Property:P1', 'https://shop.example/'],
+      ['Q3', 'http://shop.example'],
+      ['Q5', 'https://shop.example/a'],
+    ],
+    'news.example': Array.from({ length: 50 }, (_, n) => [
+      'Q' + (100 + n),
+      'https://news.example/' + n,
+    ]),
+  }
+  const sent = []
+  const get = async (url) => {
+    const { action, list, srsearch, euquery, ids, search } = Object.fromEntries(
+      new URL(url).searchParams,
+    )
+    sent.push(srsearch ?? euquery ?? ids ?? search)
+    if (action === 'wbsearchentities') return { search: [{ id: 'Q9', label: 'Shop' }] }
+    if (list === 'search')
+      return { query: { search: srsearch.includes('news') ? [{ title: 'Q4' }] : [] } }
+    if (list)
+      return {
+        ...(euquery === 'news.example' && { continue: { eucontinue: '50' } }),
+        query: { exturlusage: (links[euquery] ?? []).map(([title, url]) => ({ title, url })) },
+      }
+    const entities = ids.split('|').map((id) => {
+      const entity = item({ P856: claims[id] }, id).entities[id]
+      const labels = { ca: { value: 'Botiga ' + id } }
+      const descriptions = { en: { value: 'a shop\u001b' } }
+      return [id, { ...entity, labels, descriptions }]
+    })
+    return { entities: Object.fromEntries(entities) }
+  }
+  const findAll = async (host) => {
+    sent.length = 0
+    const found = await find(host, get)
+    return found.map(({ id, label, description, match, hosts }) => {
+      assert.deepEqual([label, description, match], ['Botiga ' + id, 'a shop', 'website'])
+      return [id, ...hosts]
+    })
+  }
+  for (const host of ['shop.example', 'www.shop.example', 'Shop.example']) {
+    assert.deepEqual(await findAll(host), [
+      ['Q3', 'shop.example', 'www.shop.example'],
+      ['Q1', 'www.shop.example'],
+      // Only an excluded statement lists it.
+      ['Q2'],
+    ])
+    assert.deepEqual(sent, ['shop.example', 'Q3|Q5|Q2|Q1'])
+  }
+  // Wikidata searches statements only by the whole address.
+  assert.deepEqual(await findAll('news.example'), [['Q4', 'www.news.example']])
+  const addresses = sent[1].replace('haswbstatement:', '').split('|')
+  assert.ok(addresses.includes('P856=https://www.news.example/'))
+  assert.ok(addresses.includes('P856=http://news.example/en'))
+  assert.equal(new Set(addresses).size, 16)
+  assert.deepEqual(sent.slice(2), ['Q4'])
+  // Without such an item, the text can still be a name.
+  sent.length = 0
+  const [named] = await find('J.Crew', get)
+  assert.deepEqual([named.id, named.match, named.hosts], ['Q9', 'name', undefined])
+  assert.deepEqual(sent, ['j.crew', 'J.Crew'])
 })
 test('validates the whole selection before sending any traffic', async () => {
   let calls = 0
