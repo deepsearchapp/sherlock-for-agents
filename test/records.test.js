@@ -154,6 +154,7 @@ test('uses the shared label when there is no English one', () => {
   const mul = { language: 'mul', value: 'Instagram' }
   assert.equal(named({ mul, de: { language: 'de', value: 'Instagram (Dienst)' } }), 'Instagram')
   assert.equal(named({ mul, en: { language: 'en', value: 'Instagram app' } }), 'Instagram app')
+  assert.equal(named({ de: { language: 'de', value: 'Instagram (Dienst)' }, mul }), 'Instagram')
   // Many companies have a name in their own language only.
   assert.equal(named({ de: { language: 'de', value: 'Bäckerei' } }), 'Bäckerei')
   assert.equal(named({ en: { language: 'en', value: ' ' }, de: { value: 'Bäckerei' } }), 'Bäckerei')
@@ -324,11 +325,17 @@ test('a website leads to the items that list it, with the exact host for a trace
   const claims = {
     Q1: lists('https://www.shop.example/company/home'),
     Q2: [stmt('P856', 'https://www.shop.example/en/', { qualifiers: { P582: [] } })],
-    Q3: lists('http://shop.example', 'https://www.shop.example/', 'https://other.example/'),
-    Q4: lists('https://www.news.example/'),
+    Q3: lists('http://shop.example', 'https://shop.example/en', 'https://www.shop.example/'),
+    Q4: lists('https://www.news.example/', 'https://other.example/'),
     Q5: lists('https://other.example/'),
+    Q6: lists('https://shop.example.org/a'),
+    Q7: lists('https://farm.example/'),
   }
-  // Every item that links to the site, also in a reference. There are too many for news.example.
+  const many = (host, ...first) => [
+    ...Array.from({ length: 49 }, (_, n) => ['Q' + (100 + n), 'https://' + host + '/story/' + n]),
+    ...first,
+  ]
+  // Every item that links to the site, also in a reference. Two of the sites have more links.
   const links = {
     'shop.example': [
       ['Q5', 'https://shop.example/press/1'],
@@ -338,29 +345,32 @@ test('a website leads to the items that list it, with the exact host for a trace
       ['Q3', 'http://shop.example'],
       ['Q5', 'https://shop.example/a'],
     ],
-    'news.example': Array.from({ length: 50 }, (_, n) => [
-      'Q' + (100 + n),
-      'https://news.example/' + n,
-    ]),
+    'news.example': many('news.example', ['Q5', 'https://news.example/a']),
+    'shop.example.org': many('shop.example.org', ['Q6', 'https://shop.example.org/a']),
   }
   const sent = []
   const get = async (url) => {
-    const { action, list, srsearch, euquery, ids, search } = Object.fromEntries(
-      new URL(url).searchParams,
-    )
+    const ask = Object.fromEntries(new URL(url).searchParams)
+    const { action, list, srsearch, euquery, ids, search } = ask
     sent.push(srsearch ?? euquery ?? ids ?? search)
     if (action === 'wbsearchentities') return { search: [{ id: 'Q9', label: 'Shop' }] }
-    if (list === 'search')
-      return { query: { search: srsearch.includes('news') ? [{ title: 'Q4' }] : [] } }
-    if (list)
+    if (list === 'search') {
+      const title = { news: 'Q4', farm: 'Q7' }[srsearch.match(/www\.(\w+)\.example\//)?.[1]]
+      return { query: { search: title ? [{ title }] : [] } }
+    }
+    if (list) {
+      assert.deepEqual([ask.eunamespace, ask.eulimit], ['0', '50'])
+      if (euquery === 'farm.example') return { error: { code: 'internal_api_error' } }
+      const found = (links[euquery] ?? []).map(([title, url]) => ({ title, url }))
       return {
-        ...(euquery === 'news.example' && { continue: { eucontinue: '50' } }),
-        query: { exturlusage: (links[euquery] ?? []).map(([title, url]) => ({ title, url })) },
+        ...(found.length === 50 && { continue: { eucontinue: '50' } }),
+        query: { exturlusage: found },
       }
+    }
     const entities = ids.split('|').map((id) => {
       const entity = item({ P856: claims[id] }, id).entities[id]
       const labels = { ca: { value: 'Botiga ' + id } }
-      const descriptions = { en: { value: 'a shop\u001b' } }
+      const descriptions = { [id === 'Q3' ? 'en' : 'ca']: { value: 'pa\u001b' } }
       return [id, { ...entity, labels, descriptions }]
     })
     return { entities: Object.fromEntries(entities) }
@@ -369,7 +379,7 @@ test('a website leads to the items that list it, with the exact host for a trace
     sent.length = 0
     const found = await find(host, get)
     return found.map(({ id, label, description, match, hosts }) => {
-      assert.deepEqual([label, description, match], ['Botiga ' + id, 'a shop', 'website'])
+      assert.deepEqual([label, description, match], ['Botiga ' + id, 'pa', 'website'])
       return [id, ...hosts]
     })
   }
@@ -389,7 +399,12 @@ test('a website leads to the items that list it, with the exact host for a trace
   assert.ok(addresses.includes('P856=http://news.example/en'))
   assert.equal(new Set(addresses).size, 16)
   assert.deepEqual(sent.slice(2), ['Q4'])
-  // Without such an item, the text can still be a name.
+  // If that finds nothing, the shortest links are still worth a look.
+  assert.deepEqual(await findAll('shop.example.org'), [['Q6', 'shop.example.org']])
+  assert.equal(sent[2].split('|').length, 10)
+  // Wikidata can refuse to list the links.
+  assert.deepEqual(await findAll('farm.example'), [['Q7', 'farm.example']])
+  // Without an item for the site, the text can still be a name.
   sent.length = 0
   const [named] = await find('J.Crew', get)
   assert.deepEqual([named.id, named.match, named.hosts], ['Q9', 'name', undefined])
