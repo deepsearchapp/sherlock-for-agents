@@ -9,6 +9,7 @@ const usage = `Sherlock for Agents 1.4.0
 
   sherlock-for-agents demo [foods.example] [--json | --dot] [--strict]
   sherlock-for-agents find "company name" [--json]
+  sherlock-for-agents find HOST [--json]
   sherlock-for-agents trace HOST SUBJECT [ITEM ...] [--json | --dot] [--strict]
 
 Use 1–4 Wikidata IDs. The first is the subject. Example:
@@ -35,20 +36,25 @@ try {
   else if (values.version) console.log('1.4.0')
   else if (command === 'find') {
     if (params.length !== 1 || values.dot || values.strict)
-      throw Error('Use find "company name" [--json]')
+      throw Error('Use find "company name" or find HOST [--json]')
     const candidates = await find(params[0]).catch((e) => {
       throw Error('Search failed. ' + failure(e, 'Check the public name and Wikidata availability.'))
     })
+    // Trace needs the exact host.
+    const site = ({ hosts }) => {
+      if (!hosts) return []
+      return [hosts.length ? 'lists ' + hosts.join(' and ') : 'only an excluded statement lists it']
+    }
     const lines = (match) =>
       candidates
         .filter((c) => c.match === match)
-        .map((c) => [c.id, c.label, c.description, c.source].join('  '))
+        .map((c) => [c.id, c.label, c.description, ...site(c), c.source].join('  '))
     const wider = lines('words')
     if (wider.length) wider.unshift('Found by a wider text search')
     console.log(
       json
         ? JSON.stringify({ schema: 1, candidates }, null, 2)
-        : [...lines('name'), ...wider].join('\n') || 'No candidates',
+        : [...lines('website'), ...lines('name'), ...wider].join('\n') || 'No candidates',
     )
   } else {
     if (!['trace', 'demo'].includes(command) || (command === 'demo' && params.length > 1))

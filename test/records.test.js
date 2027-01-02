@@ -154,7 +154,12 @@ test('uses the shared label when there is no English one', () => {
   const mul = { language: 'mul', value: 'Instagram' }
   assert.equal(named({ mul, de: { language: 'de', value: 'Instagram (Dienst)' } }), 'Instagram')
   assert.equal(named({ mul, en: { language: 'en', value: 'Instagram app' } }), 'Instagram app')
-  assert.equal(named({ de: { language: 'de', value: 'Bäckerei' } }), 'Q1')
+  assert.equal(named({ de: { language: 'de', value: 'Instagram (Dienst)' }, mul }), 'Instagram')
+  // Many companies have a name in their own language only.
+  assert.equal(named({ de: { language: 'de', value: 'Bäckerei' } }), 'Bäckerei')
+  assert.equal(named({ en: { language: 'en', value: ' ' }, de: { value: 'Bäckerei' } }), 'Bäckerei')
+  assert.equal(named({}), 'Q1')
+  assert.equal(named(undefined), 'Q1')
 })
 test('rank, end, snapshot, unknown and future qualifiers', () => {
   const date = (time) => ({ qualifiers: { P580: [{ datavalue: { value: { time } } }] } })
@@ -314,6 +319,96 @@ test('of many items with one name, those that trace can use come first', async (
   const few = wikidata(named.slice(0, 6), [])
   assert.equal((await find('Bread', few.get)).length, 6)
   assert.deepEqual(few.sent, ['Bread'])
+})
+test('a website leads to the items that list it, with the exact host for a trace', async () => {
+  const lists = (...urls) => urls.map((url) => stmt('P856', url))
+  const claims = {
+    Q1: lists('https://www.shop.example/company/home'),
+    Q2: [stmt('P856', 'https://www.shop.example/en/', { qualifiers: { P582: [] } })],
+    Q3: lists('http://shop.example', 'https://shop.example/en', 'https://www.shop.example/'),
+    Q4: lists('https://www.news.example/', 'https://other.example/'),
+    Q5: lists('https://other.example/'),
+    Q6: lists('https://shop.example.org/a'),
+    Q7: lists('https://farm.example/'),
+  }
+  const many = (host, ...first) => [
+    ...Array.from({ length: 49 }, (_, n) => ['Q' + (100 + n), 'https://' + host + '/story/' + n]),
+    ...first,
+  ]
+  // Every item that links to the site, also in a reference. Two of the sites have more links.
+  const links = {
+    'shop.example': [
+      ['Q5', 'https://shop.example/press/1'],
+      ['Q1', 'https://www.shop.example/company/home'],
+      ['Q2', 'https://www.shop.example/en/'],
+      ['Property:P1', 'https://shop.example/'],
+      ['Q3', 'http://shop.example'],
+      ['Q5', 'https://shop.example/a'],
+    ],
+    'news.example': many('news.example', ['Q5', 'https://news.example/a']),
+    'shop.example.org': many('shop.example.org', ['Q6', 'https://shop.example.org/a']),
+  }
+  const sent = []
+  const get = async (url) => {
+    const ask = Object.fromEntries(new URL(url).searchParams)
+    const { action, list, srsearch, euquery, ids, search } = ask
+    sent.push(srsearch ?? euquery ?? ids ?? search)
+    if (action === 'wbsearchentities') return { search: [{ id: 'Q9', label: 'Shop' }] }
+    if (list === 'search') {
+      const title = { news: 'Q4', farm: 'Q7' }[srsearch.match(/www\.(\w+)\.example\//)?.[1]]
+      return { query: { search: title ? [{ title }] : [] } }
+    }
+    if (list) {
+      assert.deepEqual([ask.eunamespace, ask.eulimit], ['0', '50'])
+      if (euquery === 'farm.example') return { error: { code: 'internal_api_error' } }
+      const found = (links[euquery] ?? []).map(([title, url]) => ({ title, url }))
+      return {
+        ...(found.length === 50 && { continue: { eucontinue: '50' } }),
+        query: { exturlusage: found },
+      }
+    }
+    const entities = ids.split('|').map((id) => {
+      const entity = item({ P856: claims[id] }, id).entities[id]
+      const labels = { ca: { value: 'Botiga ' + id } }
+      const descriptions = { [id === 'Q3' ? 'en' : 'ca']: { value: 'pa\u001b' } }
+      return [id, { ...entity, labels, descriptions }]
+    })
+    return { entities: Object.fromEntries(entities) }
+  }
+  const findAll = async (host) => {
+    sent.length = 0
+    const found = await find(host, get)
+    return found.map(({ id, label, description, match, hosts }) => {
+      assert.deepEqual([label, description, match], ['Botiga ' + id, 'pa', 'website'])
+      return [id, ...hosts]
+    })
+  }
+  for (const host of ['shop.example', 'www.shop.example', 'Shop.example']) {
+    assert.deepEqual(await findAll(host), [
+      ['Q3', 'shop.example', 'www.shop.example'],
+      ['Q1', 'www.shop.example'],
+      // Only an excluded statement lists it.
+      ['Q2'],
+    ])
+    assert.deepEqual(sent, ['shop.example', 'Q3|Q5|Q2|Q1'])
+  }
+  // Wikidata searches statements only by the whole address.
+  assert.deepEqual(await findAll('news.example'), [['Q4', 'www.news.example']])
+  const addresses = sent[1].replace('haswbstatement:', '').split('|')
+  assert.ok(addresses.includes('P856=https://www.news.example/'))
+  assert.ok(addresses.includes('P856=http://news.example/en'))
+  assert.equal(new Set(addresses).size, 16)
+  assert.deepEqual(sent.slice(2), ['Q4'])
+  // If that finds nothing, the shortest links are still worth a look.
+  assert.deepEqual(await findAll('shop.example.org'), [['Q6', 'shop.example.org']])
+  assert.equal(sent[2].split('|').length, 10)
+  // Wikidata can refuse to list the links.
+  assert.deepEqual(await findAll('farm.example'), [['Q7', 'farm.example']])
+  // Without an item for the site, the text can still be a name.
+  sent.length = 0
+  const [named] = await find('J.Crew', get)
+  assert.deepEqual([named.id, named.match, named.hosts], ['Q9', 'name', undefined])
+  assert.deepEqual(sent, ['j.crew', 'J.Crew'])
 })
 test('validates the whole selection before sending any traffic', async () => {
   let calls = 0

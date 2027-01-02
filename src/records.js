@@ -55,8 +55,13 @@ function target(property, value) {
   return itemId(value?.id) ? value.id : undefined
 }
 
-// A name shared by all languages can be stored only under "mul".
-const label = (item) => clean(item?.labels?.en?.value) || clean(item?.labels?.mul?.value)
+// A name shared by all languages can be stored only under "mul". Of 800 companies with a website
+// 102 had neither that nor an English name, so take one in any other language.
+const text = (texts) =>
+  [texts?.en, texts?.mul, ...Object.values(texts ?? {})]
+    .map((entry) => clean(entry?.value))
+    .find(Boolean) ?? ''
+const label = (item) => text(item?.labels)
 
 // Keep the statement ID and revision. Multiple translations of one host are
 // multiple statements, never multiple independent sources.
@@ -254,6 +259,57 @@ export async function find(
         match,
         source: 'https://www.wikidata.org/wiki/' + x.id,
       }))
+  // Items that give a website as theirs, with or without "www."
+  async function listing(host) {
+    const bare = host.replace(/^www\./, '')
+    const api = 'https://www.wikidata.org/w/api.php?'
+    const ask = (params) => get(api + new URLSearchParams({ format: 'json', ...params }))
+    // Items that link to the site anywhere, also in a reference. A company mostly gives the shortest address.
+    const links = await ask({
+      action: 'query',
+      list: 'exturlusage',
+      euquery: bare,
+      eunamespace: 0,
+      eulimit: 50,
+    })
+    let rows = (links?.query?.exturlusage ?? []).sort((a, b) => a.url?.length - b.url?.length)
+    // A well-known site has more links than one answer holds. Wikidata also finds statements, but only
+    // by the whole address. Of 797 companies 744 had one without a path, and /en was the most common path.
+    if (links?.continue || !links?.query) {
+      const addresses = ['https://', 'http://'].flatMap((scheme) =>
+        ['www.', ''].flatMap((www) =>
+          ['/', '', '/en/', '/en'].map((path) => scheme + www + bare + path),
+        ),
+      )
+      const exact = await search({
+        action: 'query',
+        list: 'search',
+        srsearch: 'haswbstatement:' + addresses.map((address) => 'P856=' + address).join('|'),
+        srprop: '',
+        srlimit: 10,
+      })
+      if (exact.length) rows = exact
+    }
+    const ids = [...new Set(rows.map((x) => x.title))].filter(itemId).slice(0, 10)
+    if (!ids.length) return []
+    const data = await ask({
+      action: 'wbgetentities',
+      ids: ids.join('|'),
+      props: 'info|labels|descriptions|claims',
+    })
+    const items = ids.map((id) => ({
+      id,
+      label: label(data?.entities?.[id]),
+      description: text(data?.entities?.[id]?.descriptions),
+    }))
+    return candidates(items, 'website').flatMap((candidate) => {
+      const sites = parseItem(candidate.id, data).facts.filter(
+        ({ kind, value }) => kind === 'website' && value.replace(/^www\./, '') === bare,
+      )
+      const hosts = sites.filter(({ excluded }) => !excluded).map(({ value }) => value)
+      return sites.length ? { ...candidate, hosts: [...new Set(hosts)] } : []
+    })
+  }
   const words = coreName(query)
   async function wider(match, limit, ...conditions) {
     const rows = await search({
@@ -276,6 +332,13 @@ export async function find(
       match,
     )
   }
+  let host
+  try {
+    host = hostname(query)
+  } catch {}
+  const listed = host ? await listing(host) : []
+  // Former websites come last.
+  if (listed.length) return listed.sort((a, b) => !a.hosts.length - !b.hosts.length)
   const rows = await search({
     action: 'wbsearchentities',
     search: query,
@@ -363,7 +426,6 @@ export async function withNames(records, get = read) {
         action: 'wbgetentities',
         ids: ids.join('|'),
         props: 'labels',
-        languages: 'en|mul',
         format: 'json',
       }),
   ).catch(() => {})
