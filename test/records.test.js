@@ -279,6 +279,42 @@ test('one search is enough for a name that finds several items or needs no chang
     assert.deepEqual(sent, [name])
   }
 })
+test('of many items with one name, those that trace can use come first', async () => {
+  const named = [
+    'Breadú',
+    'Bread',
+    'Bread',
+    'Bread',
+    'Bread',
+    'Breaden',
+    'Bread',
+    'Breadland',
+    'Flour',
+  ].map((label, i) => ({ id: 'Q' + (i + 1), label, match: { text: i === 8 ? 'BREAD' : label } }))
+  const { get, sent } = wikidata(
+    named,
+    [
+      ['Q8', 'Breadland'],
+      ['Q6', 'Breaden'],
+      ['Q12', 'Bread'],
+      ['Q7', 'Bread'],
+      ['Q13', 'Bread and butter'],
+      ['Q9', 'Flour'],
+    ].map(([title, titlesnippet]) => ({ title, titlesnippet })),
+  )
+  const r = await find('Bread', get)
+  assert.deepEqual(sent, ['Bread', 'Bread'])
+  assert.deepEqual(
+    r.map((c) => c.id),
+    // Known and usable, same name and usable, usable, and the others.
+    ['Q6', 'Q7', 'Q9', 'Q12', 'Q8', 'Q1', 'Q2', 'Q3', 'Q4', 'Q5'],
+  )
+  assert.ok(r.every((c) => c.match === 'name'))
+  // Up to six need no second search.
+  const few = wikidata(named.slice(0, 6), [])
+  assert.equal((await find('Bread', few.get)).length, 6)
+  assert.deepEqual(few.sent, ['Bread'])
+})
 test('validates the whole selection before sending any traffic', async () => {
   let calls = 0
   for (const ids of [[], ['Q1', 'Q1'], ['Q1', 'Q2', 'Q3', 'Q4', 'Q5'], ['Q1', 'x']])

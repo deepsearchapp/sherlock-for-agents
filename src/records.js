@@ -212,6 +212,9 @@ const unmark = (html) =>
     ? html.replace(/<[^<>]*>/g, '').replace(/&(?:amp|lt|gt|quot|#039);/g, (sign) => signs[sign])
     : ''
 
+// Wikidata's name search also finds "Temù" for "Temu".
+const plain = (name) => name.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().trim()
+
 export async function find(
   query,
   get = read,
@@ -251,28 +254,58 @@ export async function find(
         match,
         source: 'https://www.wikidata.org/wiki/' + x.id,
       }))
-  const named = candidates(
-    await search({ action: 'wbsearchentities', search: query, language: 'en', limit: 6 }),
-    'name',
-  )
+  const words = coreName(query)
+  async function wider(match, limit, ...conditions) {
+    const rows = await search({
+      action: 'query',
+      list: 'search',
+      // In capitals these three words would be search operators.
+      srsearch: [
+        words.replace(/\b(?:AND|OR|NOT)\b/g, (word) => word.toLowerCase()),
+        ...conditions.map((condition) => 'haswbstatement:' + condition),
+      ].join(' '),
+      srprop: 'titlesnippet|snippet',
+      srlimit: limit,
+    })
+    return candidates(
+      rows.map((x) => ({
+        id: x.title,
+        label: unmark(x.titlesnippet),
+        description: unmark(x.snippet),
+      })),
+      match,
+    )
+  }
+  const rows = await search({
+    action: 'wbsearchentities',
+    search: query,
+    language: 'en',
+    limit: 50,
+  })
+  const named = candidates(rows, 'name')
+  // Villages, people and songs can share the name of a company. Put the items first that trace can
+  // use. Of those, the best known ones come first and then others with exactly this name.
+  if (named.length > 6 && words) {
+    const usable = await wider('name', 50, 'P856|P749|P127|P137|P1278')
+    const names = new Map(rows.map((x) => [x.id, x.match?.text ?? x.label]))
+    const isSame = (x) => plain(names.get(x.id) ?? x.label) === plain(query)
+    const rank = (x) => {
+      if (!usable.some((y) => y.id === x.id)) return 3
+      return named.slice(0, 6).includes(x) ? 0 : isSame(x) ? 1 : 2
+    }
+    return [...named, ...usable.filter((x) => !names.has(x.id) && isSame(x))]
+      .sort((a, b) => rank(a) - rank(b))
+      .slice(0, 10)
+  }
   // An official name often finds nothing, or only a court case or a duplicate that spells it out.
   // Look for its words in items that trace can use and that look like a company. They have a
   // headquarters, a legal form or a stock listing, or are classed as a business or company.
-  const words = coreName(query)
   if (!words || named.length > 1 || (named.length && words === query)) return named
-  const rows = await search({
-    action: 'query',
-    list: 'search',
-    // In capitals these three words would be search operators.
-    srsearch:
-      words.replace(/\b(?:AND|OR|NOT)\b/g, (word) => word.toLowerCase()) +
-      ' haswbstatement:P856|P749|P127|P1278 haswbstatement:P159|P1454|P414|P31=Q4830453|P31=Q783794',
-    srprop: 'titlesnippet|snippet',
-    srlimit: 6,
-  })
-  const others = candidates(
-    rows.map((x) => ({ id: x.title, label: unmark(x.titlesnippet), description: unmark(x.snippet) })),
+  const others = await wider(
     'words',
+    6,
+    'P856|P749|P127|P1278',
+    'P159|P1454|P414|P31=Q4830453|P31=Q783794',
   )
   return [...named, ...others.filter((x) => !named.some((y) => y.id === x.id))].slice(0, 6)
 }
