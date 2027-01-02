@@ -5,7 +5,7 @@ import { hostname, collect, failure, find, withNames } from './records.js'
 import { demo } from './demo.js'
 import { build, render, dot } from './graph.js'
 
-const usage = `Sherlock for Agents 1.4.0
+const usage = `Sherlock for Agents 1.5.0
 
   sherlock-for-agents demo [foods.example] [--json | --dot] [--strict]
   sherlock-for-agents find "company name" [--json]
@@ -33,7 +33,7 @@ try {
   })
   if (values.json && values.dot) throw Error('Choose --json or --dot')
   if (values.help || !args.length) console.log(usage)
-  else if (values.version) console.log('1.4.0')
+  else if (values.version) console.log('1.5.0')
   else if (command === 'find') {
     if (params.length !== 1 || values.dot || values.strict)
       throw Error('Use find "company name" or find HOST [--json]')
